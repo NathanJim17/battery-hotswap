@@ -1,0 +1,92 @@
+/* Scaffold styles: plain and readable for now; the real design comes later. */
+:root {
+  --ink: #1b2430;
+  --muted: #6c757d;
+  --line: #e3e6ea;
+  --accent: #1f6f8b;
+  --todo-bg: #fff6d6;
+  --todo-line: #e0b400;
+  --max: 900px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  line-height: 1.6;
+}
+
+/* Top nav */
+nav {
+  position: sticky;
+  top: 0;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  z-index: 10;
+}
+nav ul {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 0.6rem 1rem;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.2rem;
+}
+nav a { color: var(--ink); text-decoration: none; font-weight: 500; }
+nav a:hover { color: var(--accent); }
+
+/* Hero */
+header.hero {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 3rem 1rem 2rem;
+}
+header.hero h1 { font-size: 2.4rem; margin: 0 0 0.3rem; }
+header.hero .tagline { font-size: 1.2rem; color: var(--muted); margin: 0 0 1rem; }
+header.hero .meta { color: var(--muted); font-size: 0.95rem; }
+
+/* Sections */
+main { max-width: var(--max); margin: 0 auto; padding: 0 1rem 4rem; }
+section { padding-top: 2.5rem; border-top: 1px solid var(--line); margin-top: 2.5rem; }
+section h2 { font-size: 1.8rem; margin: 0 0 1rem; }
+section h3 { font-size: 1.2rem; margin: 1.8rem 0 0.5rem; }
+
+figure { margin: 1.5rem 0; }
+figure img, figure video { max-width: 100%; display: block; border-radius: 6px; }
+figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 0.4rem; }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+
+table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: 0.95rem; }
+th, td { border: 1px solid var(--line); padding: 0.45rem 0.6rem; text-align: left; vertical-align: top; }
+th { background: #f6f8fa; }
+
+code { background: #f3f4f6; padding: 0.1rem 0.3rem; border-radius: 4px; font-size: 0.9em; }
+pre { background: #f3f4f6; padding: 0.8rem 1rem; border-radius: 6px; overflow-x: auto; }
+
+/* Placeholders: anything still to be filled in. Search the HTML for class="todo". */
+.todo {
+  background: var(--todo-bg);
+  border: 1px dashed var(--todo-line);
+  border-radius: 6px;
+  padding: 0.7rem 1rem;
+  margin: 1rem 0;
+  font-size: 0.95rem;
+}
+.todo::before { content: "TODO: "; font-weight: 700; }
+.media-slot {
+  aspect-ratio: 16 / 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+/* Team cards */
+.team { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; }
+.member { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+.member h3 { margin: 0 0 0.3rem; }
+
+footer { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 2rem 1rem; border-top: 1px solid var(--line); }

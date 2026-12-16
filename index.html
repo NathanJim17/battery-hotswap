@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pick and Place Battery Hotswap | EECS 106A Team 35</title>
+  <meta name="description" content="A UR7e arm swaps a TurtleBot's battery pack while the robot keeps driving. EECS 106A final project, Team 35.">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!--
+  SCAFFOLD. Structure and content follow the report instructions (sections 1-7).
+  Everything still missing is marked class="todo" (yellow boxes). Search for "todo" to find them.
+-->
+
+<nav>
+  <ul>
+    <li><a href="#introduction">Introduction</a></li>
+    <li><a href="#design">Design</a></li>
+    <li><a href="#implementation">Implementation</a></li>
+    <li><a href="#results">Results</a></li>
+    <li><a href="#conclusion">Conclusion</a></li>
+    <li><a href="#team">Team</a></li>
+    <li><a href="#materials">Materials</a></li>
+  </ul>
+</nav>
+
+<header class="hero">
+  <h1>Pick and Place Battery Hotswap</h1>
+  <p class="tagline">A UR7e arm swaps a TurtleBot's battery pack while the robot keeps driving.</p>
+  <p class="meta">EECS 106A, Fall 2026 · Team 35 · Nicole Chu, Nathan Jimenez, Anit Padalkar, Aditya Pawar</p>
+
+  <div class="todo media-slot">Hero video: the full moving swap on the real robots (the arm tracks the TurtleBot, puts the charged pack in, takes the dead one out). YouTube embed.</div>
+</header>
+
+<main>
+
+<!-- ============================== 1. INTRODUCTION ============================== -->
+<section id="introduction">
+  <h2>Introduction</h2>
+
+  <h3>The goal</h3>
+  <p>
+    Mobile robots in warehouses and factories lose hours a day driving to chargers and waiting.
+    We built a station that keeps a robot on its route instead: when the TurtleBot's battery runs low,
+    it asks the station for a fresh pack, and a UR7e arm swaps the pack <strong>while the TurtleBot drives past</strong>.
+    A slower stop-and-swap mode, where the TurtleBot parks at the arm, works as well.
+  </p>
+
+  <h3>Why it's interesting</h3>
+  <p>Swapping a pack on a moving target brings together most of the course:</p>
+  <ul>
+    <li><strong>Sensing:</strong> the arm has to find both battery slots on a robot that is moving, from one ArUco tag seen by a wrist camera.</li>
+    <li><strong>Planning:</strong> MoveIt plans every pick and place around the table, the wall, the computer, the camera mount and the TurtleBot's path.</li>
+    <li><strong>Control:</strong> in moving mode the arm follows the tray with visual servoing (our lab 7 workspace PID), using the TurtleBot's known speed as a feedforward.</li>
+    <li><strong>Coordination:</strong> two robots agree on when to swap through a short handshake over ROS topics.</li>
+  </ul>
+
+  <h3>Real-world applications</h3>
+  <ul>
+    <li>Warehouse and factory AMRs that could run around the clock without charging downtime.</li>
+    <li>Delivery and inspection robots that pass a fixed station on their route.</li>
+    <li>More generally, handing an object to or from a moving robot: tool changes, loading and unloading on the move.</li>
+  </ul>
+  <figure>
+    <img src="assets/img/sim_scene.png" alt="MuJoCo sim of the UR arm, the charging rack and the TurtleBot with its two-slot tray">
+    <figcaption>Our MuJoCo sim: the arm, the charging rack, and the TurtleBot with its two-slot tray.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================== 2. DESIGN ============================== -->
+<section id="design">
+  <h2>Design</h2>
+
+  <h3>Design criteria</h3>
+  <ul>
+    <li>Swap the pack without the TurtleBot leaving its route; ideally without it stopping at all.</li>
+    <li>Find the slots from the robot's own marker, so the TurtleBot doesn't need to stop at an exact spot.</li>
+    <li>Never collide with the table, the wall, the lab equipment or the TurtleBot.</li>
+    <li>Only work when asked: the TurtleBot requests a swap when its battery is low.</li>
+    <li>Recover from a missed pass instead of failing.</li>
+  </ul>
+
+  <h3>The design we chose</h3>
+  <ul>
+    <li><strong>The TurtleBot</strong> carries a 3D-printed plate with two pockets: one holds its current pack, one stays empty to receive the fresh pack.</li>
+    <li><strong>The station</strong> is the UR7e with a Hand-E gripper, a wrist RealSense, and a charging rack with one bay always empty for the dead pack.</li>
+    <li><strong>The handshake</strong> is event-driven: the TurtleBot sends REQUEST, the arm grabs a charged pack and answers READY, and the TurtleBot says ARRIVING as it starts its pass.</li>
+    <li><strong>Order:</strong> the charged pack goes in first, then the dead pack comes out, so the robot is never without a pack.</li>
+  </ul>
+  <div class="todo media-slot">System diagram: TurtleBot, plate, ArUco tag, arm, wrist camera, rack, and the topics between them.</div>
+
+  <h3>Design choices and trade-offs</h3>
+  <table>
+    <tr><th>Choice</th><th>Why</th><th>Trade-off</th></tr>
+    <tr><td>One ArUco tag plus a measured tag-to-slot offset</td><td>Simple, robust detection; both slots follow from one pose</td><td>The offset has to be measured, and the tag has to stay in the camera's view</td></tr>
+    <tr><td>Wrist camera (not a fixed one)</td><td>Sees the tray up close, right where the gripper works</td><td>The view moves with the arm, so the arm must be posed where it can see the tag</td></tr>
+    <tr><td>Visual servoing with a feedforward for the moving swap</td><td>The arm keeps up with a moving tray and corrects for speed error and tag noise</td><td>Needs a slow, steady pass (3.5 cm/s) and a switch to the velocity controller</td></tr>
+    <tr><td>Stop-and-swap as a second mode</td><td>Plain MoveIt motions; the most reliable path</td><td>The TurtleBot has to stop</td></tr>
+    <tr><td>Dummy packs and a virtual battery</td><td>Lets us focus on the handoff, not the electronics</td><td>No real power transfer yet</td></tr>
+  </table>
+  <div class="todo">Check this table with the team; add any choices that are missing (gripper, pocket shape, pass speed).</div>
+
+  <h3>Robustness, durability and efficiency</h3>
+  <p>
+    A pass that doesn't work out (tag lost, tray out of reach, the robot went by unseen) isn't a failure:
+    the arm rises, goes back to its watch point and tries again on the next pass. If the station reports FAILED,
+    or says nothing after a pass, the TurtleBot's battery is still low, so it simply requests again.
+    The stop-and-swap mode is a fallback when moving swaps aren't reliable enough.
+  </p>
+  <div class="todo">Add points on durability (printed plate, pocket tolerances) and efficiency (time per swap, time saved vs. charging).</div>
+</section>
+
+<!-- ============================== 3. IMPLEMENTATION ============================== -->
+<section id="implementation">
+  <h2>Implementation</h2>
+
+  <h3>Hardware</h3>
+  <table>
+    <tr><th>Part</th><th>Role</th></tr>
+    <tr><td>Universal Robots UR7e</td><td>The arm that does the swap</td></tr>
+    <tr><td>Robotiq Hand-E gripper</td><td>Grips the packs</td></tr>
+    <tr><td>Intel RealSense (wrist)</td><td>Sees the ArUco tag on the TurtleBot</td></tr>
+    <tr><td>TurtleBot3 Burger</td><td>The mobile robot whose pack gets swapped</td></tr>
+    <tr><td>Logitech C920 webcam (on the TurtleBot)</td><td>The TurtleBot's own camera view in the dashboard</td></tr>
+    <tr><td>3D-printed battery plate</td><td>Two pockets on the TurtleBot, 133 × 150.5 mm</td></tr>
+    <tr><td>3D-printed dummy packs</td><td>101.6 × 31.75 × 31.75 mm (4 × 1.25 × 1.25 in)</td></tr>
+    <tr><td>Charging rack</td><td>Holds the charged pack and takes the dead one</td></tr>
+    <tr><td>ArUco tag (DICT_5X5_250, id 2)</td><td>On the TurtleBot's top deck, next to the plate</td></tr>
+  </table>
+  <div class="row">
+    <figure>
+      <img src="assets/img/plate_with_packs.png" alt="Render of the battery plate with a red and a green pack">
+      <figcaption>The TurtleBot's plate with a dead (red) and a charged (green) pack.</figcaption>
+    </figure>
+    <figure>
+      <img src="assets/img/plate.png" alt="Render of the battery plate">
+      <figcaption>The battery plate (CAD).</figcaption>
+    </figure>
+  </div>
+  <div class="todo media-slot">Photos of the real hardware: the TurtleBot with the plate and tag, the rack, the arm with the gripper and wrist camera.</div>
+
+  <h3>Software</h3>
+  <p>Everything runs on ROS 2 Humble. Our packages:</p>
+  <table>
+    <tr><th>Package</th><th>What it does</th></tr>
+    <tr><td><code>battery_swap</code></td><td>The swap station on the arm side: the stop-and-swap and moving swaps, the visual servoing, IK, and the dashboard GUI</td></tr>
+    <tr><td><code>amr</code></td><td>The TurtleBot side: lane driving, the virtual battery, the swap handshake</td></tr>
+    <tr><td><code>sorter_sim</code></td><td>A MuJoCo sim of the arm, gripper and TurtleBot with the lab's topic names, so the same code runs in sim and on the robots</td></tr>
+    <tr><td><code>planning</code>, <code>perception</code>, <code>ros2_aruco</code></td><td>MoveIt obstacles, camera detection, ArUco tag poses</td></tr>
+  </table>
+
+  <h4>Moving swap: visual servoing</h4>
+  <p>The arm follows a slot of the tray with the lab 7 workspace controller:</p>
+  <pre>ξ_e   = log(g_d g⁻¹)^∨                  g = flange pose now, g_d = where it should be
+V_s   = V_ff + Kp ξ_e + Kd (ξ_e − ξ_e,prev)/dt + Ki ξ_int
+θ̇     = J_s(θ)⁺ V_s                       spatial Jacobian, damped pseudo-inverse</pre>
+  <p>
+    g_d sits over the slot: the tag's position plus the tag-to-slot offset, moved on by the TurtleBot's speed
+    for the image's age, with the gripper pointing down. V_ff is the TurtleBot's known speed along the lane;
+    the feedback corrects the rest.
+  </p>
+
+  <h4>Launch files</h4>
+  <ul>
+    <li><code>battery_swap.launch.py</code>: the whole swap on the real robots from one terminal: the RealSense, camera TF, MoveIt, the lab obstacles, the ArUco node, the station, the TurtleBot's nodes and the dashboard. <code>mode:=moving</code> for the moving swap.</li>
+    <li><code>sim_swap.launch.py</code>: the same swap in the MuJoCo sim.</li>
+  </ul>
+  <div class="todo media-slot">Software diagram: nodes and topics (rqt_graph or a drawn flow chart).</div>
+  <div class="todo media-slot">Screenshot of the dashboard GUI (wrist view with the tag outline, TurtleBot view, pack row).</div>
+
+  <h3>How the whole system works</h3>
+  <ol>
+    <li><strong>Cruise:</strong> the TurtleBot shuttles back and forth along its lane.</li>
+    <li><strong>Request:</strong> its battery drops below the threshold; it keeps driving and sends REQUEST.</li>
+    <li><strong>Ready:</strong> the arm grabs a charged pack from the rack and answers READY.</li>
+    <li><strong>Arriving:</strong> on its next forward leg the TurtleBot sends ARRIVING and drives through the station at 3.5 cm/s (or stops at the arm, in stop-and-swap mode).</li>
+    <li><strong>Swapping:</strong> the wrist camera finds the tag; the arm follows the tray, puts the charged pack in the empty pocket, then grabs the dead pack and lifts it out.</li>
+    <li><strong>Clear and done:</strong> the arm moves out of the way, the dead pack goes into the rack's empty bay, and the TurtleBot's battery reads 100%.</li>
+  </ol>
+  <div class="row">
+    <figure>
+      <img src="assets/img/sensing_tag_tracking.gif" alt="Sim: the wrist camera follows the TurtleBot's ArUco tag">
+      <figcaption>Sim: the arm follows the TurtleBot's tag as it drives in.</figcaption>
+    </figure>
+    <figure>
+      <img src="assets/img/actuation_stop_swap.gif" alt="Sim: stop-and-swap, charged pack in, dead pack out">
+      <figcaption>Sim: a stop-and-swap, charged pack in, dead pack out to the rack.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ============================== 4. RESULTS ============================== -->
+<section id="results">
+  <h2>Results</h2>
+  <ul>
+    <li>The full pipeline works end to end on the real robots.</li>
+    <li><strong>Moving mode:</strong> the arm swaps both packs while the TurtleBot drives past at 3.5 cm/s.</li>
+    <li><strong>Stop-and-swap</strong> also works end to end.</li>
+  </ul>
+  <div class="todo">Numbers: success rate over N trials for each mode, time per swap, any notable failures.</div>
+  <div class="todo media-slot">Video (required): a moving swap on the real robots, start to finish.</div>
+  <div class="todo media-slot">Video: a stop-and-swap on the real robots.</div>
+  <div class="todo media-slot">Photos: key moments of a swap (READY with the charged pack, the pack going in, the dead pack coming out).</div>
+</section>
+
+<!-- ============================== 5. CONCLUSION ============================== -->
+<section id="conclusion">
+  <h2>Conclusion</h2>
+
+  <h3>How well it met the criteria</h3>
+  <p>Both modes swap the pack end to end on the real robots, with the TurtleBot never leaving its route.</p>
+  <div class="todo">Go through the design criteria one by one.</div>
+
+  <h3>Difficulties</h3>
+  <ul>
+    <li>The UR's trajectory controller accepted the short servoing trajectories but never moved the arm, so the moving swap switches to the velocity controller while it servos and back afterward.</li>
+    <li>Positions from the sim didn't carry over directly to the lab (for example the rack's spot was off the lab table's edge), so the lab positions were measured again.</li>
+    <li>The tag has to stay in the wrist camera's view, which limits where the arm can wait and how it can turn.</li>
+  </ul>
+  <div class="todo">Add the team's other difficulties.</div>
+
+  <h3>Flaws, hacks and future work</h3>
+  <ul>
+    <li>The packs are dummies and the battery is virtual; a real version would carry power through the pocket.</li>
+    <li>The pass is slow (3.5 cm/s); faster passes need faster sensing and control.</li>
+    <li>Ideas from our stretch goals: a camera classifier for pack states, wrist force sensing to confirm a pack is seated, an LED rack.</li>
+  </ul>
+  <div class="todo">Check with the team; list any other hacks (hand-measured offsets, tuned constants).</div>
+</section>
+
+<!-- ============================== 6. TEAM ============================== -->
+<section id="team">
+  <h2>Team</h2>
+  <div class="team">
+    <div class="member">
+      <h3>Nicole Chu</h3>
+      <p class="todo">Short bio and major contributions.</p>
+    </div>
+    <div class="member">
+      <h3>Nathan Jimenez</h3>
+      <p class="todo">Short bio and major contributions.</p>
+    </div>
+    <div class="member">
+      <h3>Anit Padalkar</h3>
+      <p class="todo">Short bio and major contributions.</p>
+    </div>
+    <div class="member">
+      <h3>Aditya Pawar</h3>
+      <p class="todo">Short bio and major contributions.</p>
+    </div>
+  </div>
+  <div class="todo">Headshots (optional).</div>
+</section>
+
+<!-- ============================== 7. ADDITIONAL MATERIALS ============================== -->
+<section id="materials">
+  <h2>Additional materials</h2>
+  <ul>
+    <li><strong>Code, launch files:</strong> <a href="https://github.com/NathanJim17/106a-final-proj">github.com/NathanJim17/106a-final-proj</a></li>
+    <li><strong>CAD:</strong> <span class="todo">battery plate, packs and rack files (STL/STEP), or an Onshape link.</span></li>
+    <li><strong>Data sheets:</strong> <span class="todo">links for the UR7e, Hand-E, RealSense, TurtleBot3 Burger and C920.</span></li>
+    <li><strong>Slides:</strong> <span class="todo">link to the showcase deck, if we want it public.</span></li>
+    <li><strong>More videos and images:</strong> <span class="todo">sim runs, failed passes, bloopers.</span></li>
+  </ul>
+</section>
+
+</main>
+
+<footer>EECS 106A · Fall 2026 · Team 35</footer>
+
+</body>
+</html>
